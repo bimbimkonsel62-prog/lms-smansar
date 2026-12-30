@@ -134,31 +134,33 @@ export function LoginPortal({
   const shownError = localError || errorMessage;
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col justify-between">
+    <div className="min-h-screen bg-slate-900/5 flex flex-col justify-between">
       {/* Institutional Header Banner */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4">
+      <header className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-950 text-white border-b border-blue-800 shadow-xl px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-6">
           <div className="flex items-center gap-3.5 min-w-0">
-            <img
-              src={institution.dinasLogoData}
-              alt="Logo Dinas Pendidikan"
-              referrerPolicy="no-referrer"
-              className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
-            />
-            <img
-              src={institution.schoolLogoData}
-              alt="Logo Sekolah"
-              referrerPolicy="no-referrer"
-              className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
-            />
+            <div className="bg-white/10 backdrop-blur-md border border-white/20 p-1.5 rounded-2xl shadow-lg flex items-center gap-3 shrink-0">
+              <img
+                src={institution.dinasLogoData}
+                alt="Logo Dinas Pendidikan"
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-xl object-contain bg-white/90 p-0.5 shrink-0"
+              />
+              <img
+                src={institution.schoolLogoData}
+                alt="Logo Sekolah"
+                referrerPolicy="no-referrer"
+                className="w-11 h-11 rounded-xl object-contain bg-white/90 p-0.5 shrink-0"
+              />
+            </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-slate-500 truncate">
+              <p className="text-[11px] font-medium text-blue-200 truncate">
                 {institution.title1} · {institution.title2}
               </p>
-              <h1 className="text-lg font-bold text-slate-900 truncate">
+              <h1 className="text-lg font-bold text-white tracking-wide truncate">
                 {institution.title3}
               </h1>
-              <p className="text-xs text-slate-500 truncate">
+              <p className="text-xs text-blue-200 truncate">
                 {institution.title4}
               </p>
             </div>
@@ -170,7 +172,7 @@ export function LoginPortal({
       <main className="flex-1 flex items-center justify-center p-6">
         <div className="max-w-6xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
           {/* Left 3D Spatial Canvas */}
-          <div className="lg:col-span-7 surface-3d rounded-3xl p-6 flex flex-col justify-between">
+          <div className="lg:col-span-7 bg-gradient-to-br from-white via-slate-50 to-blue-50/60 border border-blue-100/80 shadow-2xl rounded-3xl p-6 flex flex-col justify-between">
             <div className="mb-4">
               <p className="text-xs font-semibold text-blue-700 tracking-wide mb-1">
                 Portal Pembelajaran Digital Terpadu · Supabase PostgreSQL
@@ -185,7 +187,7 @@ export function LoginPortal({
 
             <div className="relative flex-1 min-h-[280px] lg:min-h-[340px]">
               <ThreeCanvasHero className="w-full h-full min-h-[280px] lg:min-h-[340px]" />
-              <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl bg-white/90 backdrop-blur-sm border border-slate-200 text-xs text-slate-700">
+              <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-4 px-4 py-2.5 rounded-xl bg-white/95 backdrop-blur-md border border-blue-100 text-xs text-slate-700 shadow-sm">
                 <span>Gerakkan kursor pada objek 3D untuk memutar sudut pandang</span>
                 <span className="font-mono font-semibold text-blue-700 shrink-0">3D WebGL</span>
               </div>
@@ -193,7 +195,7 @@ export function LoginPortal({
           </div>
 
           {/* Right Auth / Supabase Setup Card */}
-          <div className="lg:col-span-5 surface-3d rounded-3xl p-7 flex flex-col justify-center">
+          <div className="lg:col-span-5 bg-gradient-to-br from-white via-slate-50 to-indigo-50/60 border border-blue-100/80 shadow-2xl rounded-3xl p-7 flex flex-col justify-center">
             {!isDbReady ? (
               <div className="space-y-4">
                 <div className="flex items-start gap-3">

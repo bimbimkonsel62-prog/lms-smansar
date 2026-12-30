@@ -266,8 +266,8 @@ export function formatIndonesianDateTime(raw?: string | null): string {
 export const DEFAULT_INSTITUTION: InstitutionSetting = {
   title1: 'PEMERINTAH PROVINSI JAWA TENGAH',
   title2: 'DINAS PENDIDIKAN DAN KEBUDAYAAN',
-  title3: 'SMA NEGERI NUSANTARA UNGGUL',
-  title4: 'Jl. Pendidikan Raya No. 1 · Akreditasi A · Tahun Ajaran 2026/2027',
+  title3: 'LMS SMANSAR',
+  title4: 'SMA Negeri 1 Rembang · Tahun Ajaran 2026/2027',
   schoolLogoData: '/src/assets/images/logo_sekolah_default_1798621211536.jpg',
   dinasLogoData: '/src/assets/images/logo_dinas_default_1798621210863.jpg',
 };
