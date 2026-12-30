@@ -138,10 +138,16 @@ export function LoginPortal({
       {/* Institutional Header Banner */}
       <header className="bg-white border-b border-slate-200 px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-6">
-          <div className="flex items-center gap-4 min-w-0">
+          <div className="flex items-center gap-3.5 min-w-0">
             <img
               src={institution.dinasLogoData}
               alt="Logo Dinas Pendidikan"
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
+            />
+            <img
+              src={institution.schoolLogoData}
+              alt="Logo Sekolah"
               referrerPolicy="no-referrer"
               className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
             />
@@ -157,12 +163,6 @@ export function LoginPortal({
               </p>
             </div>
           </div>
-          <img
-            src={institution.schoolLogoData}
-            alt="Logo Sekolah"
-            referrerPolicy="no-referrer"
-            className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0"
-          />
         </div>
       </header>
 
@@ -289,11 +289,25 @@ export function LoginPortal({
               </div>
             ) : (
               <div className="space-y-5">
-                <div>
-                  <h3 className="text-xl font-bold text-slate-900">
-                    Masuk ke Portal LMS
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
+                <div className="flex items-center gap-3.5 pb-4 border-b border-slate-200">
+                  <img
+                    src={institution.schoolLogoData}
+                    alt="Logo Sekolah"
+                    referrerPolicy="no-referrer"
+                    className="w-12 h-12 rounded-xl object-contain border border-slate-200 bg-white p-1 shrink-0 shadow-xs"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-blue-700 truncate">
+                      {institution.title3}
+                    </p>
+                    <h3 className="text-base font-bold text-slate-900 truncate">
+                      Masuk ke Portal LMS
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-xs text-slate-600">
                     Pilih peran lalu masuk langsung menggunakan Username & Password Anda.
                   </p>
                 </div>
