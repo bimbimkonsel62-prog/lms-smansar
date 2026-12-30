@@ -2485,7 +2485,7 @@ async function startServer() {
 
   const PORT = Number(process.env.PORT) || 3000;
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Nusantara LMS 3D (Supabase) berjalan pada port ${PORT}`);
+    console.log(`LMS SMANSAR (Supabase) berjalan pada port ${PORT}`);
   });
 }
 
