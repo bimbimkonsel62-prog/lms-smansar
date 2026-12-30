@@ -179,7 +179,7 @@ export function LoginPortal({
                 Ekosistem Belajar Digital untuk Admin, Guru, dan Siswa
               </h2>
               <p className="text-sm text-slate-600 mt-2 max-w-xl leading-relaxed">
-                Kelola data induk akademik, unggah artikel, video, PDF, dan kuis interaktif, pantau keikutsertaan pembelajaran LMS (+20 poin per sesi), serta akumulasi point reward dari guru.
+                Kelola data induk akademik, unggah artikel, video, PDF, dan kuis interaktif.
               </p>
             </div>
 
