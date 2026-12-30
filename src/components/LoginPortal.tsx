@@ -176,7 +176,7 @@ export function LoginPortal({
                 Portal Pembelajaran Digital Terpadu · Supabase PostgreSQL
               </p>
               <h2 className="text-2xl lg:text-3xl font-bold text-slate-900 leading-tight max-w-xl">
-                Ekosistem Belajar 3D Real-Time untuk Admin, Guru, dan Siswa
+                Ekosistem Belajar Digital untuk Admin, Guru, dan Siswa
               </h2>
               <p className="text-sm text-slate-600 mt-2 max-w-xl leading-relaxed">
                 Kelola data induk akademik, unggah artikel, video, PDF, dan kuis interaktif, pantau keikutsertaan pembelajaran LMS (+20 poin per sesi), serta akumulasi point reward dari guru.

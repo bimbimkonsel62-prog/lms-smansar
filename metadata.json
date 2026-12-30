@@ -1,6 +1,6 @@
 {
   "name": "Nusantara LMS 3D",
-  "description": "Sistem Manajemen Pembelajaran (LMS) 3D profesional dengan database cloud real-time, 6 master data instansi, hak akses Admin/Guru/Siswa, kuis otomatis, absensi real-time, dan point reward.",
+  "description": "Sistem Manajemen Pembelajaran (LMS) profesional dengan database cloud, 6 master data instansi, hak akses Admin/Guru/Siswa, kuis CBT, dan point reward.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
