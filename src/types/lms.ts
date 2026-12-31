@@ -8,6 +8,7 @@ export type GenderCode = 'L' | 'P';
 
 export interface UserAccount {
   uid: string;
+  username?: string;
   email: string;
   displayName: string;
   role: UserRole;
@@ -162,6 +163,31 @@ export function sanitizeId(raw: string): string {
     .trim()
     .replace(/\s+/g, '_')
     .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * Normalizes teacher NIP by removing any spaces, underscores, hyphens, and dots.
+ * Produces canonical NIP without spaces or underscores (e.g. 198504122010011001).
+ */
+export function cleanNip(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    .trim()
+    .replace(/[\s_\-.]+/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 40);
+}
+
+/**
+ * Normalizes student NIS by removing any spaces, underscores, hyphens, and dots.
+ */
+export function cleanNis(raw?: string | null): string {
+  if (!raw) return '';
+  return String(raw)
+    .trim()
+    .replace(/[\s_\-.]+/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
     .slice(0, 40);
 }
 

@@ -326,4 +326,14 @@ export const supabaseApi = {
     apiRequest<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}`, {
       method: 'DELETE',
     }),
+  syncTeachers: () =>
+    apiRequest<{
+      ok: boolean;
+      cleanedTeachers: number;
+      deduplicatedUsers: number;
+      updatedUsers: number;
+      totalTeachers: number;
+    }>('/api/admin/users/sync-from-teachers', {
+      method: 'POST',
+    }),
 };

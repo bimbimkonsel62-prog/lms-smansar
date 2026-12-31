@@ -19,6 +19,8 @@ import {
   Sparkles,
   FileSpreadsheet,
   FileText,
+  RefreshCw,
+  UserCheck,
 } from 'lucide-react';
 import {
   DEFAULT_GURU_PASSWORD,
@@ -34,6 +36,8 @@ import {
 } from '../lib/exportUtils';
 import {
   clampText,
+  cleanNip,
+  cleanNis,
   sanitizeId,
   type Classroom,
   type EducationLevel,
@@ -150,6 +154,7 @@ export function AdminMasterModule({
   const [bulkGuruPassword, setBulkGuruPassword] = useState<string>(DEFAULT_GURU_PASSWORD);
   const [bulkSiswaPassword, setBulkSiswaPassword] = useState<string>(DEFAULT_SISWA_PASSWORD);
   const [bulkGenRunning, setBulkGenRunning] = useState(false);
+  const [syncingTeachers, setSyncingTeachers] = useState(false);
   const [bulkGenProgress, setBulkGenProgress] = useState<{
     done: number;
     total: number;
@@ -248,7 +253,7 @@ export function AdminMasterModule({
 
   const saveTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
-    const nip = sanitizeId(teacherModal.nip);
+    const nip = cleanNip(teacherModal.nip);
     if (!nip) return;
     const exists = teachers.some((t) => t.nip === nip);
     if (exists && !teacherModal.overwrite) {
@@ -1203,10 +1208,10 @@ export function AdminMasterModule({
             showToast(`Guru ${row.name} dihapus.`);
           }}
           onImportRows={async (parsedRows, mode) => {
-            const teacherMap = new Map(teachers.map((t) => [t.nip, t]));
+            const teacherMap = new Map(teachers.map((t) => [cleanNip(t.nip), t]));
             const entries = parsedRows
               .map((r) => {
-                const nip = sanitizeId(pickRowField(r, ['nip', 'kode']));
+                const nip = cleanNip(pickRowField(r, ['nip', 'kode']));
                 const name = clampText(
                   pickRowField(r, ['nama guru', 'nama lengkap', 'nama', 'name']),
                   120
@@ -1645,14 +1650,20 @@ export function AdminMasterModule({
       {/* User Access Management */}
       {activeSection === 'users' && (() => {
         const activeGuruNips = new Set(
-          usersList.filter((u) => u.role === 'guru' && u.linkedNip).map((u) => u.linkedNip as string)
+          usersList
+            .filter((u) => u.role === 'guru')
+            .map((u) => cleanNip(u.linkedNip || (u.username || u.uid).replace(/^guru_/i, '')))
+            .filter(Boolean)
         );
         const activeSiswaNis = new Set(
-          usersList.filter((u) => u.role === 'siswa' && u.linkedNis).map((u) => u.linkedNis as string)
+          usersList
+            .filter((u) => u.role === 'siswa')
+            .map((u) => cleanNis(u.linkedNis || (u.username || u.uid).replace(/^siswa_/i, '')))
+            .filter(Boolean)
         );
 
-        const pendingTeachers = teachers.filter((t) => !activeGuruNips.has(t.nip));
-        const pendingStudentsAll = students.filter((s) => !activeSiswaNis.has(s.nis));
+        const pendingTeachers = teachers.filter((t) => !activeGuruNips.has(cleanNip(t.nip)));
+        const pendingStudentsAll = students.filter((s) => !activeSiswaNis.has(cleanNis(s.nis)));
         const pendingStudentsInClass = bulkGenClassCode
           ? pendingStudentsAll.filter((s) => s.classCode === bulkGenClassCode)
           : [];
@@ -1668,7 +1679,7 @@ export function AdminMasterModule({
             pendingTeachers.forEach((t) =>
               queue.push({
                 role: 'guru',
-                code: t.nip,
+                code: cleanNip(t.nip),
                 name: t.name,
                 groupInfo: t.title || 'Guru',
               })
@@ -1678,7 +1689,7 @@ export function AdminMasterModule({
             pendingStudentsAll.forEach((s) =>
               queue.push({
                 role: 'siswa',
-                code: s.nis,
+                code: cleanNis(s.nis),
                 name: s.name,
                 groupInfo: s.className || s.classCode || 'Siswa',
               })
@@ -2363,82 +2374,185 @@ export function AdminMasterModule({
               )}
             </div>
 
-            <MasterDataTable<UserAccount>
-              title="Manajemen Akses Pengguna Terdaftar"
-              subtitle="Kelola peran pengguna (Admin, Guru, Siswa) yang telah memiliki akun login LMS."
-              rows={usersList}
-              getRowId={(r) => r.uid}
-              institution={institution}
-              exportFileName="daftar-pengguna-lms"
-              columns={[
-                {
-                  key: 'displayName',
-                  header: 'Nama Pengguna',
-                  render: (r) => <span className="font-semibold text-slate-900">{r.displayName}</span>,
-                  exportValue: (r) => r.displayName,
-                  searchValue: (r) => r.displayName,
-                },
-                {
-                  key: 'email',
-                  header: 'Username / Email Login',
-                  render: (r) =>
-                    r.linkedNip
-                      ? `${r.linkedNip} (NIP Guru)`
-                      : r.linkedNis
-                        ? `${r.linkedNis} (NIS Siswa)`
-                        : r.email,
-                  exportValue: (r) => r.linkedNip || r.linkedNis || r.email,
-                  searchValue: (r) => `${r.email} ${r.linkedNip ?? ''} ${r.linkedNis ?? ''}`,
-                },
-                {
-                  key: 'role',
-                  header: 'Peran',
-                  render: (r) => (
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 capitalize">
-                      <UserCog className="w-3.5 h-3.5 text-blue-700" />
-                      {r.role}
+            {/* Sync Action Card */}
+            <div className="surface-3d rounded-2xl p-4 bg-gradient-to-r from-blue-50/90 via-slate-50 to-indigo-50/90 border border-blue-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-100/80 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0 mt-0.5">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <span>Sinkronisasi NIP & Akun Guru dari Master Guru</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full font-semibold">
+                      Format Bersih Tanpa Garis Bawah
                     </span>
-                  ),
-                  exportValue: (r) => r.role,
-                  searchValue: (r) => r.role,
-                },
-                {
-                  key: 'ref',
-                  header: 'NIP / NIS Terhubung',
-                  mono: true,
-                  render: (r) => r.linkedNip || r.linkedNis || '-',
-                  exportValue: (r) => r.linkedNip || r.linkedNis || '-',
-                  searchValue: (r) => `${r.linkedNip ?? ''} ${r.linkedNis ?? ''}`,
-                },
-                {
-                  key: 'passwordStatus',
-                  header: 'Status Password',
-                  render: (r) =>
-                    r.mustChangePassword ? (
-                      <span className="text-xs font-semibold text-amber-700">
-                        Wajib Ganti Saat Login
-                      </span>
-                    ) : (
-                      <span className="text-xs font-semibold text-emerald-700">
-                        Sudah Mandiri
-                      </span>
-                    ),
-                  exportValue: (r) =>
-                    r.mustChangePassword ? 'Wajib Ganti Saat Login' : 'Sudah Mandiri',
-                  searchValue: (r) =>
-                    r.mustChangePassword ? 'wajib ganti' : 'sudah mandiri',
-                },
-              ]}
-              onDeleteClick={async (row) => {
-                if (row.uid === currentUid) {
-                  showToast('Akun yang sedang aktif tidak dapat dihapus.');
-                  return;
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    Perbarui NIP guru tanpa spasi/garis bawah, samakan nama pengguna langsung dari Data Master Guru, dan bersihkan akun login ganda otomatis.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={syncingTeachers}
+                onClick={async () => {
+                  try {
+                    setSyncingTeachers(true);
+                    const res = await supabaseApi.syncTeachers();
+                    await onDataChanged();
+                    showToast(
+                      `Sinkronisasi berhasil: ${res.cleanedTeachers} NIP Guru dinormalkan, ${res.deduplicatedUsers} akun duplikat dibersihkan, ${res.updatedUsers} akun login disinkronkan dari Master Guru.`
+                    );
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Gagal menyinkronkan data guru.');
+                  } finally {
+                    setSyncingTeachers(false);
+                  }
+                }}
+                className="btn-3d-primary px-4 py-2.5 rounded-xl text-xs font-semibold inline-flex items-center gap-2 shrink-0 disabled:opacity-50 whitespace-nowrap shadow-sm"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingTeachers ? 'animate-spin' : ''}`} />
+                <span>{syncingTeachers ? 'Menyinkronkan...' : 'Sinkronkan Data Guru Sekarang'}</span>
+              </button>
+            </div>
+
+            {(() => {
+              const teacherMapByNip = new Map<string, Teacher>();
+              teachers.forEach((t) => {
+                teacherMapByNip.set(cleanNip(t.nip), t);
+              });
+
+              // Deduplicate and synchronize usersList from Master Guru
+              const seenGuruNips = new Set<string>();
+              const seenSiswaNis = new Set<string>();
+              const cleanUsersList: UserAccount[] = [];
+
+              for (const u of usersList) {
+                if (u.role === 'admin') {
+                  cleanUsersList.push(u);
+                } else if (u.role === 'guru') {
+                  const canonNip = cleanNip(u.linkedNip || (u.username || u.uid).replace(/^guru_/i, ''));
+                  if (!canonNip) continue;
+                  if (seenGuruNips.has(canonNip)) continue;
+                  seenGuruNips.add(canonNip);
+                  const t = teacherMapByNip.get(canonNip);
+                  cleanUsersList.push({
+                    ...u,
+                    displayName: t?.name || u.displayName,
+                    linkedNip: canonNip,
+                  });
+                } else if (u.role === 'siswa') {
+                  const canonNis = cleanNis(u.linkedNis || (u.username || u.uid).replace(/^siswa_/i, ''));
+                  if (!canonNis) continue;
+                  if (seenSiswaNis.has(canonNis)) continue;
+                  seenSiswaNis.add(canonNis);
+                  cleanUsersList.push({
+                    ...u,
+                    linkedNis: canonNis,
+                  });
                 }
-                await supabaseApi.deleteUser(row.uid);
-                await onDataChanged();
-                showToast(`Akses pengguna ${row.displayName} dihapus.`);
-              }}
-            />
+              }
+
+              return (
+                <MasterDataTable<UserAccount>
+                  title="Manajemen Akses Pengguna Terdaftar"
+                  subtitle="Kelola peran pengguna (Admin, Guru, Siswa) yang telah memiliki akun login LMS. NIP Guru disinkronkan langsung dari Master Guru tanpa spasi atau garis bawah."
+                  rows={cleanUsersList}
+                  getRowId={(r) => r.uid}
+                  institution={institution}
+                  exportFileName="daftar-pengguna-lms"
+                  columns={[
+                    {
+                      key: 'displayName',
+                      header: 'Nama Pengguna',
+                      render: (r) => {
+                        const teacher = r.role === 'guru' ? teacherMapByNip.get(cleanNip(r.linkedNip)) : null;
+                        const finalName = teacher?.name || r.displayName;
+                        return <span className="font-semibold text-slate-900">{finalName}</span>;
+                      },
+                      exportValue: (r) => {
+                        const teacher = r.role === 'guru' ? teacherMapByNip.get(cleanNip(r.linkedNip)) : null;
+                        return teacher?.name || r.displayName;
+                      },
+                      searchValue: (r) => {
+                        const teacher = r.role === 'guru' ? teacherMapByNip.get(cleanNip(r.linkedNip)) : null;
+                        return `${teacher?.name || ''} ${r.displayName}`;
+                      },
+                    },
+                    {
+                      key: 'email',
+                      header: 'Username / Email Login',
+                      render: (r) =>
+                        r.role === 'guru'
+                          ? `${cleanNip(r.linkedNip || (r.username || r.uid).replace(/^guru_/i, ''))} (NIP Guru)`
+                          : r.linkedNis
+                            ? `${cleanNis(r.linkedNis || (r.username || r.uid).replace(/^siswa_/i, ''))} (NIS Siswa)`
+                            : r.email,
+                      exportValue: (r) =>
+                        r.role === 'guru'
+                          ? cleanNip(r.linkedNip || (r.username || r.uid).replace(/^guru_/i, ''))
+                          : r.linkedNis
+                            ? cleanNis(r.linkedNis || (r.username || r.uid).replace(/^siswa_/i, ''))
+                            : r.email,
+                      searchValue: (r) => `${r.email} ${cleanNip(r.linkedNip)} ${cleanNis(r.linkedNis)}`,
+                    },
+                    {
+                      key: 'role',
+                      header: 'Peran',
+                      render: (r) => (
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800 capitalize">
+                          <UserCog className="w-3.5 h-3.5 text-blue-700" />
+                          {r.role}
+                        </span>
+                      ),
+                      exportValue: (r) => r.role,
+                      searchValue: (r) => r.role,
+                    },
+                    {
+                      key: 'ref',
+                      header: 'NIP / NIS Terhubung',
+                      mono: true,
+                      render: (r) =>
+                        r.role === 'guru'
+                          ? cleanNip(r.linkedNip || (r.username || r.uid).replace(/^guru_/i, '')) || '-'
+                          : cleanNis(r.linkedNis || (r.username || r.uid).replace(/^siswa_/i, '')) || '-',
+                      exportValue: (r) =>
+                        r.role === 'guru'
+                          ? cleanNip(r.linkedNip || (r.username || r.uid).replace(/^guru_/i, '')) || '-'
+                          : cleanNis(r.linkedNis || (r.username || r.uid).replace(/^siswa_/i, '')) || '-',
+                      searchValue: (r) => `${cleanNip(r.linkedNip)} ${cleanNis(r.linkedNis)}`,
+                    },
+                    {
+                      key: 'passwordStatus',
+                      header: 'Status Password',
+                      render: (r) =>
+                        r.mustChangePassword ? (
+                          <span className="text-xs font-semibold text-amber-700">
+                            Wajib Ganti Saat Login
+                          </span>
+                        ) : (
+                          <span className="text-xs font-semibold text-emerald-700">
+                            Sudah Mandiri
+                          </span>
+                        ),
+                      exportValue: (r) =>
+                        r.mustChangePassword ? 'Wajib Ganti Saat Login' : 'Sudah Mandiri',
+                      searchValue: (r) =>
+                        r.mustChangePassword ? 'wajib ganti' : 'sudah mandiri',
+                    },
+                  ]}
+                  onDeleteClick={async (row) => {
+                    if (row.uid === currentUid) {
+                      showToast('Akun yang sedang aktif tidak dapat dihapus.');
+                      return;
+                    }
+                    await supabaseApi.deleteUser(row.uid);
+                    await onDataChanged();
+                    showToast(`Akses pengguna ${row.displayName} dihapus.`);
+                  }}
+                />
+              );
+            })()}
           </div>
         );
       })()}

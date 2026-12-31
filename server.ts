@@ -8,6 +8,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   DEFAULT_INSTITUTION,
   clampText,
+  cleanNip,
+  cleanNis,
   isContentExpired,
   parseClassCodes,
   sanitizeId,
@@ -187,6 +189,7 @@ interface DbUserRow {
 function mapUserAccount(row: DbUserRow): UserAccount {
   return {
     uid: row.uid,
+    username: row.username,
     email: row.email,
     displayName: row.display_name,
     role: row.role,
@@ -586,6 +589,155 @@ async function fetchAllRows<T = Record<string, unknown>>(
   return results;
 }
 
+/**
+ * Automatically synchronizes and cleans teacher NIP format and corresponding user accounts.
+ * - Normalizes teacher NIPs in master data by removing spaces, underscores, and hyphens.
+ * - Deduplicates user accounts in lms_users so that each teacher only has ONE canonical account (guru_<cleanNip>).
+ * - Synchronizes display_name in lms_users directly from Master Guru.
+ * - Removes invalid duplicate entries that have underscores.
+ */
+async function reconcileTeacherNipsAndUsers(sb: SupabaseClient): Promise<{
+  cleanedTeachers: number;
+  deduplicatedUsers: number;
+  updatedUsers: number;
+  totalTeachers: number;
+}> {
+  let cleanedTeachers = 0;
+  let deduplicatedUsers = 0;
+  let updatedUsers = 0;
+
+  try {
+    // 1. Fetch all teachers from master data
+    const teacherRows = await fetchAllRows<Record<string, unknown>>(sb, 'teachers');
+    const teachersMap = new Map<string, { nip: string; name: string; title: string; accessPin: string }>();
+
+    for (const row of teacherRows) {
+      const origNip = String(row.nip ?? '');
+      const canonicalNip = cleanNip(origNip);
+      if (!canonicalNip) continue;
+
+      const teacherObj = {
+        nip: canonicalNip,
+        name: clampText(String(row.name ?? ''), 120) || canonicalNip,
+        title: clampText(String(row.title ?? ''), 64),
+        accessPin: clampText(String(row.access_pin ?? ''), 32),
+      };
+
+      if (origNip !== canonicalNip) {
+        cleanedTeachers += 1;
+        await sb.from('teachers').upsert({
+          nip: canonicalNip,
+          name: teacherObj.name,
+          title: teacherObj.title,
+          access_pin: teacherObj.accessPin,
+          updated_at: new Date().toISOString(),
+        });
+        await sb.from('teachers').delete().eq('nip', origNip);
+
+        // Update referencing foreign keys
+        await sb.from('contents').update({ teacher_nip: canonicalNip }).eq('teacher_nip', origNip);
+        await sb.from('attendance').update({ teacher_nip: canonicalNip }).eq('teacher_nip', origNip);
+      }
+
+      teachersMap.set(canonicalNip, teacherObj);
+    }
+
+    // 2. Fetch all guru users from lms_users
+    const userRows = await fetchAllRows<DbUserRow>(sb, 'lms_users', {
+      eq: [['role', 'guru']],
+    });
+
+    // Group guru accounts by canonical clean NIP
+    const grouped = new Map<string, DbUserRow[]>();
+    for (const u of userRows) {
+      const rawNip = u.linked_nip || u.username.replace(/^guru_/i, '');
+      const canonNip = cleanNip(rawNip);
+      if (!canonNip) continue;
+      const list = grouped.get(canonNip) || [];
+      list.push(u);
+      grouped.set(canonNip, list);
+    }
+
+    // 3. For each teacher's accounts in lms_users
+    for (const [canonNip, accounts] of grouped.entries()) {
+      const teacherInfo = teachersMap.get(canonNip);
+      const targetDisplayName = teacherInfo?.name || accounts[0]?.display_name || canonNip;
+      const targetUsername = `guru_${canonNip.toLowerCase()}`;
+      const targetUid = `guru_${canonNip.toLowerCase()}`;
+      const targetEmail = `${targetUsername}@nusantaralms.local`;
+
+      // Prioritize active/custom password account: must_change_password === false first,
+      // then account whose username already equals targetUsername, then newest updated_at
+      accounts.sort((a, b) => {
+        if (!a.must_change_password && b.must_change_password) return -1;
+        if (a.must_change_password && !b.must_change_password) return 1;
+        if (a.username === targetUsername && b.username !== targetUsername) return -1;
+        if (a.username !== targetUsername && b.username === targetUsername) return 1;
+        return new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime();
+      });
+
+      const primary = accounts[0];
+      const duplicates = accounts.slice(1);
+
+      // Delete duplicate accounts
+      for (const dup of duplicates) {
+        await sb.from('lms_users').delete().eq('uid', dup.uid);
+        deduplicatedUsers += 1;
+      }
+
+      // Check if primary account needs canonical normalization
+      const needsUpdate =
+        primary.username !== targetUsername ||
+        primary.linked_nip !== canonNip ||
+        primary.display_name !== targetDisplayName ||
+        primary.email !== targetEmail;
+
+      if (needsUpdate) {
+        if (primary.uid === targetUid) {
+          await sb
+            .from('lms_users')
+            .update({
+              username: targetUsername,
+              email: targetEmail,
+              display_name: targetDisplayName,
+              linked_nip: canonNip,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('uid', primary.uid);
+        } else {
+          // If the old primary UID had underscores or differed from targetUid
+          await sb.from('lms_users').upsert({
+            uid: targetUid,
+            username: targetUsername,
+            email: targetEmail,
+            display_name: targetDisplayName,
+            role: 'guru',
+            linked_nip: canonNip,
+            linked_nis: '',
+            selected_class_code: primary.selected_class_code || '',
+            password_hash: primary.password_hash,
+            must_change_password: primary.must_change_password,
+            created_at: primary.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+          await sb.from('lms_users').delete().eq('uid', primary.uid);
+        }
+        updatedUsers += 1;
+      }
+    }
+
+    return {
+      cleanedTeachers,
+      deduplicatedUsers,
+      updatedUsers,
+      totalTeachers: teachersMap.size,
+    };
+  } catch (err) {
+    console.error('Error reconciling teacher NIPs and user accounts:', err);
+    return { cleanedTeachers, deduplicatedUsers, updatedUsers, totalTeachers: 0 };
+  }
+}
+
 interface AuthedRequest extends Request {
   userAccount?: UserAccount;
   supabase?: SupabaseClient;
@@ -917,18 +1069,27 @@ export function createApiApp(): express.Express {
       }
 
       // Guru or Siswa login via NIP / NIS
-      const cleanCode = sanitizeId(rawUsername);
+      const cleanCode = role === 'guru' ? cleanNip(rawUsername) : cleanNis(rawUsername);
       if (!cleanCode) {
         res.status(400).json({ error: 'Masukkan NIP / NIS yang valid.' });
         return;
       }
       const accountUsername = `${role}_${cleanCode.toLowerCase()}`;
 
-      const { data: existingUser } = await sb
+      let { data: existingUser } = await sb
         .from('lms_users')
         .select('*')
         .eq('username', accountUsername)
         .maybeSingle();
+
+      if (!existingUser && role === 'guru') {
+        const { data: byNip } = await sb
+          .from('lms_users')
+          .select('*')
+          .eq('linked_nip', cleanCode)
+          .maybeSingle();
+        if (byNip) existingUser = byNip;
+      }
 
       if (existingUser) {
         const row = existingUser as DbUserRow;
@@ -1040,7 +1201,7 @@ export function createApiApp(): express.Express {
   app.post('/api/auth/activate', requireSupabase, async (req: AuthedRequest, res: Response) => {
     const sb = req.supabase!;
     const role = req.body?.role;
-    const cleanCode = sanitizeId(String(req.body?.code ?? ''));
+    const cleanCode = role === 'guru' ? cleanNip(String(req.body?.code ?? '')) : cleanNis(String(req.body?.code ?? ''));
     const password = String(req.body?.password ?? '');
     const accessPin = String(req.body?.accessPin ?? '').trim();
 
@@ -1066,10 +1227,63 @@ export function createApiApp(): express.Express {
         .maybeSingle();
 
       if (existingUser) {
-        res.status(409).json({
-          error: `Akun untuk ${role === 'guru' ? 'NIP' : 'NIS'} "${cleanCode}" sudah terdaftar. Silakan masuk melalui mode Login.`,
-        });
-        return;
+        if (role === 'guru') {
+          const { data: teacherRow } = await sb
+            .from('teachers')
+            .select('*')
+            .eq('nip', cleanCode)
+            .maybeSingle();
+          if (!teacherRow) {
+            res.status(404).json({ error: `NIP "${cleanCode}" belum terdaftar di Master Guru.` });
+            return;
+          }
+          if (teacherRow.access_pin && String(teacherRow.access_pin) !== accessPin) {
+            res.status(403).json({ error: 'PIN Verifikasi Guru tidak sesuai.' });
+            return;
+          }
+          const { data: updated, error } = await sb
+            .from('lms_users')
+            .update({
+              password_hash: hashPassword(password),
+              must_change_password: false,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('username', accountUsername)
+            .select('*')
+            .single();
+          if (error) throw error;
+          const user = mapUserAccount(updated as DbUserRow);
+          const token = signSessionToken({ uid: user.uid, role: 'guru', exp: Date.now() + SESSION_TTL_MS });
+          setSessionCookie(res, token);
+          res.json({ token, user, reset: true });
+          return;
+        } else {
+          const { data: studentRow } = await sb
+            .from('students')
+            .select('*')
+            .eq('nis', cleanCode)
+            .maybeSingle();
+          if (!studentRow) {
+            res.status(404).json({ error: `NIS "${cleanCode}" belum terdaftar di Master Siswa.` });
+            return;
+          }
+          const { data: updated, error } = await sb
+            .from('lms_users')
+            .update({
+              password_hash: hashPassword(password),
+              must_change_password: false,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('username', accountUsername)
+            .select('*')
+            .single();
+          if (error) throw error;
+          const user = mapUserAccount(updated as DbUserRow);
+          const token = signSessionToken({ uid: user.uid, role: 'siswa', exp: Date.now() + SESSION_TTL_MS });
+          setSessionCookie(res, token);
+          res.json({ token, user, reset: true });
+          return;
+        }
       }
 
       if (role === 'guru') {
@@ -1246,6 +1460,9 @@ export function createApiApp(): express.Express {
             : user.role;
 
         if (user.role === 'admin' && effectiveRole === 'admin') {
+          await reconcileTeacherNipsAndUsers(sb).catch((e) =>
+            console.error('Auto reconcile teacher NIPs error:', e)
+          );
           const [teacherRows, studentRows, userRows, contentRows, submissionRows, attendanceRows] =
             await Promise.all([
               fetchAllRows(sb, 'teachers', { order: { column: 'name', ascending: true } }),
@@ -1935,7 +2152,7 @@ export function createApiApp(): express.Express {
     async (req: AuthedRequest, res: Response) => {
       const sb = req.supabase!;
       const body = req.body ?? {};
-      const nip = sanitizeId(String(body.nip ?? ''));
+      const nip = cleanNip(String(body.nip ?? ''));
       if (!nip) {
         res.status(400).json({ error: 'NIP tidak valid.' });
         return;
@@ -1989,7 +2206,7 @@ export function createApiApp(): express.Express {
     requireRole('admin'),
     async (req: AuthedRequest, res: Response) => {
       const sb = req.supabase!;
-      const nip = sanitizeId(String(req.params.nip ?? ''));
+      const nip = cleanNip(String(req.params.nip ?? ''));
       try {
         const { error } = await sb.from('teachers').delete().eq('nip', nip);
         if (error) throw error;
@@ -2185,7 +2402,12 @@ export function createApiApp(): express.Express {
         const isAppendOnly = mode === 'append' || mode === 'append_skip';
 
         for (const item of items) {
-          const rawId = sanitizeId(String(item.id ?? item[pk] ?? ''));
+          const rawId =
+            collectionName === 'teachers'
+              ? cleanNip(String(item.id ?? item[pk] ?? ''))
+              : collectionName === 'students'
+                ? cleanNis(String(item.id ?? item[pk] ?? ''))
+                : sanitizeId(String(item.id ?? item[pk] ?? ''));
           if (!rawId) continue;
           if (isAppendOnly && existingIds.has(rawId)) {
             skipped += 1;
@@ -2244,6 +2466,10 @@ export function createApiApp(): express.Express {
           if (error) throw error;
         }
 
+        if (collectionName === 'teachers') {
+          await reconcileTeacherNipsAndUsers(sb).catch(() => {});
+        }
+
         res.json({ ok: true, inserted, updated, skipped });
       } catch (err) {
         res.status(500).json({ error: formatSupabaseError(err) });
@@ -2290,14 +2516,19 @@ export function createApiApp(): express.Express {
     async (req: AuthedRequest, res: Response) => {
       const sb = req.supabase!;
       const role = req.body?.role;
-      const cleanCode = sanitizeId(String(req.body?.code ?? ''));
-      const displayName = clampText(String(req.body?.displayName ?? ''), 120) || cleanCode;
+      const cleanCode = role === 'guru' ? cleanNip(String(req.body?.code ?? '')) : cleanNis(String(req.body?.code ?? ''));
+      let displayName = clampText(String(req.body?.displayName ?? ''), 120) || cleanCode;
       const password = String(req.body?.password ?? '');
       const mustChangePassword = req.body?.mustChangePassword !== false;
 
       if ((role !== 'guru' && role !== 'siswa') || !cleanCode || password.length < 6) {
         res.status(400).json({ error: 'Data akun tidak valid (minimal 6 karakter password).' });
         return;
+      }
+
+      if (role === 'guru') {
+        const { data: tRow } = await sb.from('teachers').select('name').eq('nip', cleanCode).maybeSingle();
+        if (tRow?.name) displayName = String(tRow.name);
       }
 
       const username = `${role}_${cleanCode.toLowerCase()}`;
@@ -2363,6 +2594,14 @@ export function createApiApp(): express.Express {
         });
         const existingSet = new Set(existingRows.map((r) => r.username));
 
+        const teacherMap = new Map<string, string>();
+        if (items.some((it) => it.role === 'guru')) {
+          const tRows = await fetchAllRows<{ nip: string; name: string }>(sb, 'teachers', {
+            select: 'nip, name',
+          });
+          tRows.forEach((t) => teacherMap.set(cleanNip(t.nip), t.name));
+        }
+
         const now = new Date().toISOString();
         const toInsert: Array<Record<string, unknown>> = [];
         const results: Array<{
@@ -2385,11 +2624,14 @@ export function createApiApp(): express.Express {
 
         for (const item of items) {
           if (item.role !== 'guru' && item.role !== 'siswa') continue;
-          const cleanCode = sanitizeId(String(item.code ?? ''));
+          const cleanCode = item.role === 'guru' ? cleanNip(String(item.code ?? '')) : cleanNis(String(item.code ?? ''));
           const pw = String(item.password ?? '');
           if (!cleanCode || pw.length < 6) continue;
           const accountUsername = `${item.role}_${cleanCode.toLowerCase()}`;
-          const name = clampText(String(item.displayName ?? cleanCode), 120) || cleanCode;
+          const name =
+            item.role === 'guru' && teacherMap.get(cleanCode)
+              ? teacherMap.get(cleanCode)!
+              : clampText(String(item.displayName ?? cleanCode), 120) || cleanCode;
 
           if (existingSet.has(accountUsername)) {
             results.push({
@@ -2455,6 +2697,22 @@ export function createApiApp(): express.Express {
         const { error } = await sb.from('lms_users').delete().eq('uid', uid);
         if (error) throw error;
         res.json({ ok: true });
+      } catch (err) {
+        res.status(500).json({ error: formatSupabaseError(err) });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/users/sync-from-teachers',
+    requireSupabase,
+    requireAuth,
+    requireRole('admin'),
+    async (req: AuthedRequest, res: Response) => {
+      const sb = req.supabase!;
+      try {
+        const stats = await reconcileTeacherNipsAndUsers(sb);
+        res.json({ ok: true, ...stats });
       } catch (err) {
         res.status(500).json({ error: formatSupabaseError(err) });
       }

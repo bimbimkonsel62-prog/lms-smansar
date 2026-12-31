@@ -351,11 +351,11 @@ export function LoginPortal({
                   </div>
                 )}
 
-                {/* Login vs First-Time Activation Toggle for Guru/Siswa */}
+                {/* Login vs Activation/Reset Toggle for Guru/Siswa */}
                 {loginRole !== 'admin' && (
                   <div className="flex items-center justify-between text-xs bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
                     <span className="text-slate-600 font-medium">
-                      {authMode === 'login' ? 'Sudah punya atau pakai password standar?' : 'Aktivasi dengan password pilihan sendiri'}
+                      {authMode === 'login' ? 'Lupa password atau belum aktif?' : 'Sudah tahu password lama?'}
                     </span>
                     <button
                       type="button"
@@ -364,7 +364,7 @@ export function LoginPortal({
                       }
                       className="font-semibold text-blue-700 hover:underline whitespace-nowrap"
                     >
-                      {authMode === 'login' ? 'Aktivasi Akun Baru' : 'Kembali ke Login'}
+                      {authMode === 'login' ? 'Aktivasi / Reset Password' : 'Kembali ke Login'}
                     </button>
                   </div>
                 )}
@@ -498,7 +498,7 @@ export function LoginPortal({
                         : loginRole === 'admin'
                           ? 'Masuk sebagai Admin'
                           : authMode === 'activate'
-                            ? `Aktifkan & Masuk (${loginRole === 'guru' ? 'Guru' : 'Siswa'})`
+                            ? `Aktifkan / Reset Password (${loginRole === 'guru' ? 'Guru' : 'Siswa'})`
                             : `Masuk sebagai ${loginRole === 'guru' ? 'Guru' : 'Siswa'}`}
                     </span>
                   </button>
